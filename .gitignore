@@ -1,0 +1,36 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python cache and packaging artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Tooling caches and coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local raw and processed datasets (fetched locally, never committed)
+data/raw/
+data/processed/
+synthetic_recipe_images/
+*.zip
+review_image_placeholder.jpg
+
+# OS metadata
+.DS_Store
+Thumbs.db
