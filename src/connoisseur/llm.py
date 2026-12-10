@@ -82,17 +82,26 @@ def _extract_target_paragraph(prompt_txt: str) -> str:
 def _parse_paragraph_heuristic(paragraph: str) -> dict[str, Any]:
     """Deterministic heuristic parser backing offline mock text extraction."""
     bold_spans = re.findall(r"\*\*(.+?)\*\*", paragraph)
-    name = bold_spans[0].strip() if bold_spans else "Coastal Kitchen"
-
-    loc_match = re.search(
-        r"\b(?:in|of|to)\s+\*\*([^*]+)\*\*|\bin\s+([A-Z][a-zA-Z\s]{2,28}?)(?:,|\.)",
-        paragraph,
+    loc_first = re.match(
+        r"^(?:[A-Z][a-z]+\s+)?in\s+\*\*([^*]+)\*\*\s*,\s*\*\*([^*]+)\*\*",
+        paragraph.strip(),
     )
-    location = "California"
-    if loc_match:
-        location = (loc_match.group(1) or loc_match.group(2) or "California").strip()
-        if location == name and len(bold_spans) > 1:
-            location = bold_spans[1].strip()
+    if loc_first:
+        location = loc_first.group(1).strip()
+        name = loc_first.group(2).strip()
+    else:
+        name = bold_spans[0].strip() if bold_spans else "Coastal Kitchen"
+        loc_match = re.search(
+            r"\b(?:in|of|to)\s+\*\*([^*]+)\*\*|\bin\s+([A-Z][a-zA-Z\s]{2,28}?)(?:,|\.)",
+            paragraph,
+        )
+        location = "California"
+        if loc_match:
+            candidate_loc = (loc_match.group(1) or loc_match.group(2) or "California").strip()
+            if candidate_loc != name:
+                location = candidate_loc
+            elif len(bold_spans) > 1:
+                location = bold_spans[1].strip()
 
     rating_match = re.search(r"(\d(?:\.\d)?)\s*/\s*5", paragraph)
     rating = float(rating_match.group(1)) if rating_match else None
