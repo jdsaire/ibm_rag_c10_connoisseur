@@ -11,6 +11,7 @@ from pathlib import Path
 
 import requests
 
+from connoisseur.embeddings import EmbeddingProtocol, watsonx_embed_texts
 from connoisseur.extraction import (
     load_restaurant_paragraphs,
     save_structured_restaurants,
@@ -23,6 +24,7 @@ from connoisseur.multimodal import (
     augment_reviews_with_captions,
     save_json_records,
 )
+from connoisseur.rag import MetadataFilter, MultimodalVectorIndex, format_rag_context
 from connoisseur.store import RestaurantDataStore
 
 DATASET_URLS: dict[str, str] = {
@@ -340,24 +342,61 @@ def build_parser() -> argparse.ArgumentParser:
     fetch_p.add_argument("--output-dir", default="data/raw")
     fetch_p.add_argument("--include-images", action="store_true")
 
+    idx_p = subparsers.add_parser("build-index", help="Build multimodal RAG vector index")
+    idx_p.add_argument("--restaurants", default="data/processed/structured_restaurant_data.json")
+    idx_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    idx_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    idx_p.add_argument("--output", default="data/processed/multimodal_vector_index.json")
+    idx_p.add_argument("--no-recipes", action="store_true", help="Exclude recipe documents")
+    idx_p.add_argument("--mock", action="store_true", help="Use deterministic offline embeddings")
+
+    rag_p = subparsers.add_parser(
+        "rag-search",
+        help="Query multimodal vector index with metadata filtering and fusion re-ranking",
+    )
+    rag_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    rag_p.add_argument("--query", required=True, help="Natural-language text search query")
+    rag_p.add_argument("--visual-query", default=None, help="Optional visual presentation query")
+    rag_p.add_argument("--source-type", choices=["restaurant", "recipe"], default=None)
+    rag_p.add_argument("--location", default=None)
+    rag_p.add_argument("--style", default=None, help="Cuisine or food style substring filter")
+    rag_p.add_argument("--min-rating", type=float, default=None)
+    rag_p.add_argument("--max-price", type=int, default=None)
+    rag_p.add_argument("--require-visual", action="store_true")
+    rag_p.add_argument("--fusion", choices=["weighted", "rrf"], default="weighted")
+    rag_p.add_argument("--alpha", type=float, default=0.65)
+    rag_p.add_argument("--top-k", type=int, default=5)
+    rag_p.add_argument("--no-rerank", action="store_true")
+    rag_p.add_argument("--mock", action="store_true", help="Use deterministic offline embeddings")
+
     return parser
 
 
-def _resolve_callers(use_mock: bool) -> tuple[TextLLMProtocol, VisionLLMProtocol]:
+def _resolve_config(use_mock: bool) -> WatsonxConfig:
     base_cfg = WatsonxConfig.from_env()
-    cfg = WatsonxConfig(
+    return WatsonxConfig(
         url=base_cfg.url,
         project_id=base_cfg.project_id,
         apikey=base_cfg.apikey,
         text_model_id=base_cfg.text_model_id,
         vision_model_id=base_cfg.vision_model_id,
+        embedding_model_id=base_cfg.embedding_model_id,
         mock_mode=base_cfg.mock_mode or use_mock,
     )
+
+
+def _resolve_callers(use_mock: bool) -> tuple[TextLLMProtocol, VisionLLMProtocol]:
+    cfg = _resolve_config(use_mock)
     return partial(llm_model, config=cfg), partial(vision_llm, config=cfg)
 
 
+def _resolve_embedder(use_mock: bool) -> EmbeddingProtocol:
+    cfg = _resolve_config(use_mock)
+    return partial(watsonx_embed_texts, config=cfg)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for Connoisseur Companion Module 1."""
+    """CLI entrypoint for Connoisseur Companion Module 1 and Module 2 workflows."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -367,7 +406,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Downloaded {name}: {path}")
         return 0
 
-    text_fn, vis_fn = _resolve_callers(getattr(args, "mock", False))
+    use_mock = getattr(args, "mock", False)
+    text_fn, vis_fn = _resolve_callers(use_mock)
+    embed_fn = _resolve_embedder(use_mock)
 
     if args.command == "extract-restaurants":
         paragraphs = load_restaurant_paragraphs(args.input)
@@ -403,6 +444,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         enriched = augment_reviews_with_captions(reviews, vision_fn=vis_fn, fetcher_fn=fetcher)
         out_path = save_json_records(enriched, args.output)
         print(f"Captioned {len(enriched)} review(s) -> {out_path}")
+        return 0
+
+    if args.command == "build-index":
+        store = RestaurantDataStore.load(
+            restaurants_path=args.restaurants,
+            recipes_path=args.recipes,
+            reviews_path=args.reviews,
+        )
+        index = MultimodalVectorIndex.from_store(
+            store=store,
+            embed_fn=embed_fn,
+            include_recipes=not args.no_recipes,
+        )
+        out_path = index.save(args.output)
+        stats = index.stats()
+        print(f"Built multimodal vector index ({stats['total_documents']} docs) -> {out_path}")
+        return 0
+
+    if args.command == "rag-search":
+        index = MultimodalVectorIndex.load(args.index, embed_fn=embed_fn)
+        filters = MetadataFilter(
+            source_type=args.source_type,
+            location=args.location,
+            cuisine_or_style=args.style,
+            min_rating=args.min_rating,
+            max_price_range=args.max_price,
+            require_visual_evidence=args.require_visual,
+        )
+        hits = index.search_multimodal(
+            args.query,
+            visual_query=args.visual_query,
+            top_k=args.top_k,
+            filters=filters,
+            fusion_method=args.fusion,
+            alpha=args.alpha,
+            rerank=not args.no_rerank,
+        )
+        output_payload = {
+            "hits": [hit.model_dump() for hit in hits],
+            "context": format_rag_context(hits),
+        }
+        print(json.dumps(output_payload, indent=2, ensure_ascii=False))
         return 0
 
     if args.command == "manage":

@@ -20,18 +20,19 @@ def test_license_and_adr_m1_required_sections_exist() -> None:
     assert "Version 2.0, January 2004" in license_text
     assert "Copyright 2026 Juan Diego Saire" in license_text
 
-    adr_path = REPO_ROOT / "docs" / "ADR-M1.md"
-    assert adr_path.is_file(), "docs/ADR-M1.md must exist for Module 1"
-    adr_text = adr_path.read_text(encoding="utf-8")
-    for heading in (
-        "## 1. Rubric Checklist Traceability",
-        "## 2. Data and Control Flow Diagram",
-        "## 3. Key Architectural Decisions and Trade-Offs",
-        "## 4. Failure Modes and Guardrails",
-        "## 5. Local Verification Commands",
-        "## 6. Enterprise Banking Architecture Talking Points",
-    ):
-        assert heading in adr_text
+    for adr_name in ("ADR-M1.md", "ADR-M2.md"):
+        adr_path = REPO_ROOT / "docs" / adr_name
+        assert adr_path.is_file(), f"docs/{adr_name} must exist"
+        adr_text = adr_path.read_text(encoding="utf-8")
+        for heading in (
+            "## 1. Rubric Checklist Traceability",
+            "## 2. Data and Control Flow Diagram",
+            "## 3. Key Architectural Decisions and Trade-Offs",
+            "## 4. Failure Modes and Guardrails",
+            "## 5. Local Verification Commands",
+            "## 6. Enterprise Banking Architecture Talking Points",
+        ):
+            assert heading in adr_text, f"Missing heading {heading!r} in docs/{adr_name}"
 
 
 def test_tracked_files_pass_zero_ai_emdash_and_fence_invariants() -> None:
