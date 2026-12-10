@@ -34,6 +34,7 @@ class WatsonxConfig:
     apikey: str | None = None
     text_model_id: str = "ibm/granite-4-h-small"
     vision_model_id: str = "meta-llama/llama-4-maverick-17b-128e-instruct-fp8"
+    embedding_model_id: str = "ibm/slate-125m-english-rtrvr-v2"
     mock_mode: bool = False
 
     @classmethod
@@ -48,6 +49,10 @@ class WatsonxConfig:
             vision_model_id=os.environ.get(
                 "CONNOISSEUR_VISION_MODEL",
                 "meta-llama/llama-4-maverick-17b-128e-instruct-fp8",
+            ),
+            embedding_model_id=os.environ.get(
+                "CONNOISSEUR_EMBEDDING_MODEL",
+                "ibm/slate-125m-english-rtrvr-v2",
             ),
             mock_mode=raw_mock in {"1", "true", "yes"},
         )
