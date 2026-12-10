@@ -1,0 +1,35 @@
+[
+    {
+        "reviewId": 900000001,
+        "userId": "USER_SAMPLE_01",
+        "itemId": 1000001,
+        "title": "Bright greenhouse setting with herbaceous chicken",
+        "text": "The Gilded Artichoke delivers balanced herb flavors and airy glasshouse daylight.",
+        "date": "2025-11-15",
+        "rating": 4.5,
+        "language": "en",
+        "images": "['https://example.test/dishes/artichoke-chicken.png', 'https://example.test/dishes/tomato-tart.png']"
+    },
+    {
+        "reviewId": 900000002,
+        "userId": "USER_SAMPLE_02",
+        "itemId": 1000002,
+        "title": "Crisp coastal tacos steps from the boardwalk",
+        "text": "Mar de Cortez keeps batter light on the snapper tacos and brightens the ceviche with fresh lime.",
+        "date": "2025-11-18",
+        "rating": 4.3,
+        "language": "en",
+        "images": "['https://example.test/dishes/snapper-tacos.jpg']"
+    },
+    {
+        "reviewId": 900000003,
+        "userId": "USER_SAMPLE_03",
+        "itemId": 1000003,
+        "title": "Warm sourdough aroma, compact tables",
+        "text": "Saffron Fog nails blistered flatbread and smoked oil sea bass with thoughtful pacing.",
+        "date": "2025-11-22",
+        "rating": 4.7,
+        "language": "en",
+        "images": "[]"
+    }
+]

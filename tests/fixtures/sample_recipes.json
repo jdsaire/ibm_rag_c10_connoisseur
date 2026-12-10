@@ -1,0 +1,61 @@
+[
+    {
+        "id": 1,
+        "name": "Classic Margherita Pizza",
+        "cuisine": "Italian",
+        "servings": 2,
+        "prep_time": "20 mins",
+        "cook_time": "15 mins",
+        "total_time": "35 mins",
+        "ingredients": [
+            "1 pizza dough ball",
+            "2 tablespoons tomato sauce",
+            "1 cup shredded mozzarella cheese",
+            "6 fresh basil leaves"
+        ],
+        "directions": [
+            "Preheat oven to 250C.",
+            "Roll out dough and top with tomato sauce and mozzarella.",
+            "Bake until crust is crisp and garnish with basil."
+        ]
+    },
+    {
+        "id": 2,
+        "name": "Baja Snapper Tacos",
+        "cuisine": "Mexican",
+        "servings": 4,
+        "prep_time": "25 mins",
+        "cook_time": "15 mins",
+        "total_time": "40 mins",
+        "ingredients": [
+            "500g white snapper fillets",
+            "8 warm corn tortillas",
+            "1 cup shredded cabbage",
+            "2 limes"
+        ],
+        "directions": [
+            "Whisk light batter and coat fish strips.",
+            "Cook until golden and crisp.",
+            "Serve in corn tortillas with cabbage and lime."
+        ]
+    },
+    {
+        "id": 3,
+        "name": "Charred Sourdough Flatbread",
+        "cuisine": "Californian",
+        "servings": 3,
+        "prep_time": "15 mins",
+        "cook_time": "10 mins",
+        "total_time": "25 mins",
+        "ingredients": [
+            "1 sourdough flatbread base",
+            "2 tablespoons cultured olive oil",
+            "1/2 cup whipped ricotta",
+            "1 teaspoon sea salt"
+        ],
+        "directions": [
+            "Brush flatbread with olive oil and char over high heat.",
+            "Spread whipped ricotta and season with flaky salt."
+        ]
+    }
+]
