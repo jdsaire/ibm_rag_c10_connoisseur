@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="fav-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C64DFF"/>
+      <stop offset="50%" stop-color="#A100FF"/>
+      <stop offset="100%" stop-color="#540099"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" fill="url(#fav-bg)"/>
+  <polygon points="0,0 64,0 0,44" fill="#FFFFFF" fill-opacity="0.12"/>
+  <rect x="22" y="10" width="20" height="5" fill="#FFFFFF"/>
+  <polygon points="25,15 39,15 39,26 52,49 52,54 12,54 12,49 25,26" fill="#FFFFFF"/>
+  <path d="M32 29 Q33 38.8 42.5 40 Q33 41.2 32 51 Q31 41.2 21.5 40 Q31 38.8 32 29 Z" fill="#A100FF"/>
+  <path d="M47 11 Q47.7 15.2 52 16 Q47.7 16.8 47 21 Q46.3 16.8 42 16 Q46.3 15.2 47 11 Z" fill="#FFFFFF"/>
+</svg>

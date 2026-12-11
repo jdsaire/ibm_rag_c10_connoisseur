@@ -35,6 +35,7 @@ from connoisseur.multimodal import (
 from connoisseur.orchestration import MultiAgentOrchestrator
 from connoisseur.rag import MetadataFilter, MultimodalVectorIndex, format_rag_context
 from connoisseur.store import RestaurantDataStore
+from connoisseur.web import create_app
 
 DATASET_URLS: dict[str, str] = {
     "restaurants": "https://cf-courses-data.s3.us.cloud-object-storage.appdomain.cloud/1r_mM6ZPYNxcFv65QkzubA/California-Culinary-Map.txt",
@@ -432,6 +433,20 @@ def build_parser() -> argparse.ArgumentParser:
     eval_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
     eval_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
 
+    serve_p = subparsers.add_parser(
+        "serve",
+        help="Start the interactive FastAPI web workspace",
+    )
+    serve_p.add_argument("--host", default="127.0.0.1")
+    serve_p.add_argument("--port", type=int, default=8000)
+    serve_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    serve_p.add_argument(
+        "--restaurants", default="data/processed/structured_restaurant_data.json"
+    )
+    serve_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    serve_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    serve_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
+
     return parser
 
 
@@ -636,6 +651,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = run_offline_evaluation_suite(store=store, index=index)
         print(json.dumps(report.model_dump(), indent=2, ensure_ascii=False))
         return 0 if report.passed_cases == report.total_cases else 1
+
+    if args.command == "serve":
+        import uvicorn
+
+        if Path(args.restaurants).is_file():
+            store, index = _load_store_and_index(args, embed_fn)
+        else:
+            store, index = build_default_demo_workspace()
+        app = create_app(store=store, index=index, use_mock=use_mock)
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return 0
 
     if args.command == "manage":
         store = RestaurantDataStore.load(

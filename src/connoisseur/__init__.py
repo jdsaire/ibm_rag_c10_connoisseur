@@ -1,7 +1,13 @@
-"""Connoisseur Companion package: Modules 1-4 GenAI, RAG, multi-role, and MCP."""
+"""Connoisseur Companion package: Modules 1-4 and Pass 2 web/evals workspace."""
 
 from connoisseur.chatbot import ChatMessage, ConversationSession, RecommendationChatbot
 from connoisseur.embeddings import DeterministicHashEmbedder
+from connoisseur.evals import (
+    EvalCaseResult,
+    EvalSuiteReport,
+    build_default_demo_workspace,
+    run_offline_evaluation_suite,
+)
 from connoisseur.mcp import (
     MCP_PROTOCOL_VERSION,
     ConnoisseurMCPClient,
@@ -9,6 +15,7 @@ from connoisseur.mcp import (
     ConnoisseurMCPServer,
     InMemoryMCPTransport,
     MCPHostResponse,
+    MCPHostStopReason,
     MCPHostToolCall,
     MCPPromptSpec,
     MCPProtocolError,
@@ -29,6 +36,7 @@ from connoisseur.orchestration import (
     MultiAgentOrchestrator,
     MultimodalRetrieverAgent,
     OrchestrationResult,
+    OrchestrationStopReason,
     PreferenceProfilerAgent,
     list_agent_roles,
 )
@@ -40,14 +48,19 @@ from connoisseur.rag import (
     RetrievalHit,
     format_rag_context,
 )
+from connoisseur.resilience import CircuitBreaker, CircuitBreakerOpenError, CircuitBreakerSnapshot
+from connoisseur.web import create_app
 
-__version__ = "0.4.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "MCP_PROTOCOL_VERSION",
     "AgentRoleSpec",
     "AgentStepTrace",
     "ChatMessage",
+    "CircuitBreaker",
+    "CircuitBreakerOpenError",
+    "CircuitBreakerSnapshot",
     "ConciergeAdvisorAgent",
     "ConnoisseurMCPClient",
     "ConnoisseurMCPHost",
@@ -58,8 +71,11 @@ __all__ = [
     "DeterministicHashEmbedder",
     "DinerPreferenceProfile",
     "DocumentMetadata",
+    "EvalCaseResult",
+    "EvalSuiteReport",
     "InMemoryMCPTransport",
     "MCPHostResponse",
+    "MCPHostStopReason",
     "MCPHostToolCall",
     "MCPPromptSpec",
     "MCPProtocolError",
@@ -73,6 +89,7 @@ __all__ = [
     "MultimodalRetrieverAgent",
     "MultimodalVectorIndex",
     "OrchestrationResult",
+    "OrchestrationStopReason",
     "PreferenceProfilerAgent",
     "RecipeRecord",
     "RecommendationChatbot",
@@ -81,6 +98,9 @@ __all__ = [
     "StdioSubprocessMCPTransport",
     "UserReviewRecord",
     "__version__",
+    "build_default_demo_workspace",
+    "create_app",
     "format_rag_context",
     "list_agent_roles",
+    "run_offline_evaluation_suite",
 ]
