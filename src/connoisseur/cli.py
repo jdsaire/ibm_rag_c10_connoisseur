@@ -13,6 +13,7 @@ import requests
 
 from connoisseur.chatbot import RecommendationChatbot
 from connoisseur.embeddings import EmbeddingProtocol, watsonx_embed_texts
+from connoisseur.evals import build_default_demo_workspace, run_offline_evaluation_suite
 from connoisseur.extraction import (
     load_restaurant_paragraphs,
     save_structured_restaurants,
@@ -419,6 +420,18 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_ask_p.add_argument("--show-tools", action="store_true", help="Print MCP tool call audit")
     mcp_ask_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
 
+    eval_p = subparsers.add_parser(
+        "eval",
+        help="Run automated offline Pass 2 evaluation harness",
+    )
+    eval_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    eval_p.add_argument(
+        "--restaurants", default="data/processed/structured_restaurant_data.json"
+    )
+    eval_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    eval_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    eval_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
+
     return parser
 
 
@@ -614,6 +627,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
             print(json.dumps(audit, indent=2, ensure_ascii=False))
         return 0
+
+    if args.command == "eval":
+        if Path(args.restaurants).is_file():
+            store, index = _load_store_and_index(args, embed_fn)
+        else:
+            store, index = build_default_demo_workspace()
+        report = run_offline_evaluation_suite(store=store, index=index)
+        print(json.dumps(report.model_dump(), indent=2, ensure_ascii=False))
+        return 0 if report.passed_cases == report.total_cases else 1
 
     if args.command == "manage":
         store = RestaurantDataStore.load(
