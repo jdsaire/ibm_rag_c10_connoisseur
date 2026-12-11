@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "connoisseur"
-version = "0.4.0"
-description = "Connoisseur Companion: structured GenAI, multimodal RAG, multi-agent orchestration, and MCP culinary recommendation system."
+version = "1.0.0"
+description = "Connoisseur Companion: structured GenAI, multimodal RAG, multi-agent orchestration, MCP, and FastAPI culinary discovery system."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
@@ -13,10 +13,12 @@ authors = [
     { name = "Juan Diego Saire" },
 ]
 dependencies = [
-    "pydantic>=2.7,<3.0",
+    "fastapi>=0.111",
     "pillow>=10.0",
+    "pydantic>=2.7,<3.0",
     "requests>=2.31",
     "tenacity>=8.2",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +28,7 @@ watsonx = [
     "matplotlib>=3.9",
 ]
 dev = [
+    "httpx>=0.27",
     "pytest>=8.0",
     "ruff>=0.6",
 ]
@@ -35,6 +38,9 @@ connoisseur = "connoisseur.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+connoisseur = ["static/*.svg"]
 
 [tool.ruff]
 line-length = 100

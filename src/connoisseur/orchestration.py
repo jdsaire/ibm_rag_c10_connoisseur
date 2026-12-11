@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from connoisseur.llm import TextLLMProtocol
 from connoisseur.rag import MetadataFilter, MultimodalVectorIndex, RetrievalHit
+from connoisseur.resilience import CircuitBreaker, CircuitState
 
 if TYPE_CHECKING:
     from connoisseur.chatbot import ChatMessage
@@ -208,6 +209,15 @@ class CritiqueAssessment(BaseModel):
     dietary_warnings: list[str] = Field(default_factory=list)
 
 
+OrchestrationStopReason = Literal[
+    "critic_approved",
+    "max_rounds_reached",
+    "no_matches_unfiltered",
+    "score_floor_unmet",
+    "duplicate_filter_cycle",
+]
+
+
 class OrchestrationResult(BaseModel):
     """End-to-end result returned by MultiAgentOrchestrator."""
 
@@ -219,6 +229,8 @@ class OrchestrationResult(BaseModel):
     citations: list[str] = Field(default_factory=list)
     trace: list[AgentStepTrace] = Field(default_factory=list)
     iterations_used: int = 1
+    stop_reason: OrchestrationStopReason = "critic_approved"
+    circuit_breaker_state: CircuitState = "closed"
 
 
 class PreferenceProfilerAgent:
@@ -230,25 +242,37 @@ class PreferenceProfilerAgent:
         known_styles: Sequence[str] = (),
         llm_fn: TextLLMProtocol | None = None,
         use_llm: bool = False,
+        circuit_breaker: CircuitBreaker | None = None,
     ) -> None:
         self.known_locations = [loc for loc in known_locations if loc]
         self.known_styles = [style for style in known_styles if style]
         self._llm_fn = llm_fn
         self._use_llm = use_llm
+        self._circuit_breaker = circuit_breaker
 
     def profile(self, user_message: str) -> DinerPreferenceProfile:
         """Extract turn preferences deterministically or via optional structured LLM."""
         if self._use_llm and self._llm_fn is not None:
-            try:
-                sys_msg = (
-                    "Extract JSON matching DinerPreferenceProfile keys: intent, query_focus, "
-                    "visual_preference, location, cuisine_or_style, min_rating, max_price_range, "
-                    "dietary_notes, preferred_fusion."
-                )
-                raw = self._llm_fn(sys_msg, user_message).strip()
-                return DinerPreferenceProfile.model_validate_json(raw)
-            except Exception:  # noqa: BLE001
-                pass
+            allowed = (
+                True
+                if self._circuit_breaker is None
+                else self._circuit_breaker.allow_request()
+            )
+            if allowed:
+                try:
+                    sys_msg = (
+                        "Extract JSON matching DinerPreferenceProfile keys: intent, query_focus, "
+                        "visual_preference, location, cuisine_or_style, min_rating, "
+                        "max_price_range, dietary_notes, preferred_fusion."
+                    )
+                    raw = self._llm_fn(sys_msg, user_message).strip()
+                    parsed = DinerPreferenceProfile.model_validate_json(raw)
+                    if self._circuit_breaker is not None:
+                        self._circuit_breaker.record_success()
+                    return parsed
+                except Exception:  # noqa: BLE001
+                    if self._circuit_breaker is not None:
+                        self._circuit_breaker.record_failure()
 
         return self._parse_deterministic(user_message)
 
@@ -463,9 +487,11 @@ class ConciergeAdvisorAgent:
         self,
         llm_fn: TextLLMProtocol | None = None,
         use_llm: bool = False,
+        circuit_breaker: CircuitBreaker | None = None,
     ) -> None:
         self._llm_fn = llm_fn
         self._use_llm = use_llm
+        self._circuit_breaker = circuit_breaker
 
     def synthesize(
         self,
@@ -485,27 +511,36 @@ class ConciergeAdvisorAgent:
             )
 
         if self._use_llm and self._llm_fn is not None:
-            context_lines = [
-                f"[{h.doc_id}] {h.name} ({h.metadata.cuisine_or_style}) - {h.text_snippet}"
-                for h in hits
-            ]
-            history_lines = [f"{msg.role}: {msg.content}" for msg in history[-4:]]
-            sys_msg = (
-                "You are a culinary concierge advisor. Recommend only candidates present in the "
-                "provided context and cite each using its exact [doc_id] tag."
+            allowed = (
+                True
+                if self._circuit_breaker is None
+                else self._circuit_breaker.allow_request()
             )
-            prompt_txt = (
-                f"User message: {user_message}\n"
-                f"Active profile: {profile.model_dump_json()}\n"
-                f"Recent history: {' | '.join(history_lines)}\n"
-                f"Candidates:\n" + "\n".join(context_lines)
-            )
-            try:
-                generated = self._llm_fn(sys_msg, prompt_txt).strip()
-                if any(f"[{h.doc_id}]" in generated for h in hits):
-                    return generated
-            except Exception:  # noqa: BLE001
-                pass
+            if allowed:
+                context_lines = [
+                    f"[{h.doc_id}] {h.name} ({h.metadata.cuisine_or_style}) - {h.text_snippet}"
+                    for h in hits
+                ]
+                history_lines = [f"{msg.role}: {msg.content}" for msg in history[-4:]]
+                sys_msg = (
+                    "You are a culinary concierge advisor. Recommend only candidates present in "
+                    "the provided context and cite each using its exact [doc_id] tag."
+                )
+                prompt_txt = (
+                    f"User message: {user_message}\n"
+                    f"Active profile: {profile.model_dump_json()}\n"
+                    f"Recent history: {' | '.join(history_lines)}\n"
+                    f"Candidates:\n" + "\n".join(context_lines)
+                )
+                try:
+                    generated = self._llm_fn(sys_msg, prompt_txt).strip()
+                    if any(f"[{h.doc_id}]" in generated for h in hits):
+                        if self._circuit_breaker is not None:
+                            self._circuit_breaker.record_success()
+                        return generated
+                except Exception:  # noqa: BLE001
+                    if self._circuit_breaker is not None:
+                        self._circuit_breaker.record_failure()
 
         lines: list[str] = []
         if relaxed_note:
@@ -544,11 +579,17 @@ class MultiAgentOrchestrator:
         llm_fn: TextLLMProtocol | None = None,
         use_llm: bool = False,
         max_retrieval_rounds: int = 2,
+        min_score_threshold: float = 0.0,
+        circuit_breaker: CircuitBreaker | None = None,
     ) -> None:
         if max_retrieval_rounds < 1:
             raise ValueError("max_retrieval_rounds must be >= 1")
+        if not 0.0 <= min_score_threshold <= 1.0:
+            raise ValueError("min_score_threshold must be between 0.0 and 1.0")
         self.index = index
         self.max_retrieval_rounds = max_retrieval_rounds
+        self.min_score_threshold = min_score_threshold
+        self.circuit_breaker = circuit_breaker or CircuitBreaker()
 
         known_locations = sorted(
             {doc.metadata.location for doc in index.documents if doc.metadata.location}
@@ -565,10 +606,15 @@ class MultiAgentOrchestrator:
             known_styles=known_styles,
             llm_fn=llm_fn,
             use_llm=use_llm,
+            circuit_breaker=self.circuit_breaker,
         )
         self.retriever = MultimodalRetrieverAgent(index)
         self.critic = CulinaryCriticAgent()
-        self.concierge = ConciergeAdvisorAgent(llm_fn=llm_fn, use_llm=use_llm)
+        self.concierge = ConciergeAdvisorAgent(
+            llm_fn=llm_fn,
+            use_llm=use_llm,
+            circuit_breaker=self.circuit_breaker,
+        )
 
     def recommend(
         self,
@@ -609,10 +655,22 @@ class MultiAgentOrchestrator:
         critique = CritiqueAssessment()
         iterations_used = 0
         relaxed_note: str | None = None
+        seen_filters: set[str] = set()
+        duplicate_cycle = False
+        dropped_by_score_floor = False
 
         for round_idx in range(1, self.max_retrieval_rounds + 1):
+            filter_key = active_filter.model_dump_json()
+            if filter_key in seen_filters:
+                duplicate_cycle = True
+                break
+            seen_filters.add(filter_key)
+
             iterations_used = round_idx
-            hits = self.retriever.retrieve(active_profile, filters=active_filter, top_k=top_k)
+            raw_hits = self.retriever.retrieve(active_profile, filters=active_filter, top_k=top_k)
+            hits = [h for h in raw_hits if h.final_score >= self.min_score_threshold]
+            if raw_hits and not hits:
+                dropped_by_score_floor = True
             filter_summary = active_filter.model_dump(exclude_none=True)
             trace.append(
                 AgentStepTrace(
@@ -638,11 +696,16 @@ class MultiAgentOrchestrator:
             if not critique.relaxed_filter_needed or round_idx >= self.max_retrieval_rounds:
                 break
 
+            next_filter = MetadataFilter(source_type=active_filter.source_type)
+            if next_filter.model_dump_json() in seen_filters:
+                duplicate_cycle = True
+                break
+
             relaxed_note = (
                 "No exact match under strict filters; broadened search by relaxing "
                 "location, style, rating, and price constraints."
             )
-            active_filter = MetadataFilter(source_type=active_filter.source_type)
+            active_filter = next_filter
 
         if relaxed_note and hits:
             critique = critique.model_copy(
@@ -668,6 +731,17 @@ class MultiAgentOrchestrator:
             )
         )
 
+        if hits:
+            stop_reason: OrchestrationStopReason = "critic_approved"
+        elif duplicate_cycle:
+            stop_reason = "duplicate_filter_cycle"
+        elif dropped_by_score_floor:
+            stop_reason = "score_floor_unmet"
+        elif iterations_used >= self.max_retrieval_rounds and relaxed_note is not None:
+            stop_reason = "max_rounds_reached"
+        else:
+            stop_reason = "no_matches_unfiltered"
+
         return OrchestrationResult(
             user_message=user_message,
             active_profile=active_profile,
@@ -677,4 +751,6 @@ class MultiAgentOrchestrator:
             citations=citations,
             trace=trace,
             iterations_used=iterations_used,
+            stop_reason=stop_reason,
+            circuit_breaker_state=self.circuit_breaker.state,
         )

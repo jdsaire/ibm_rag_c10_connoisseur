@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from connoisseur.llm import TextLLMProtocol
 from connoisseur.orchestration import MultiAgentOrchestrator, list_agent_roles
 from connoisseur.rag import MetadataFilter, MultimodalVectorIndex, format_rag_context
+from connoisseur.resilience import CircuitBreaker, CircuitState
 from connoisseur.store import RestaurantDataStore
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
@@ -27,6 +28,13 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 PERMISSION_DENIED = -32001
 NOT_INITIALIZED = -32002
+
+MCPHostStopReason = Literal[
+    "completed",
+    "max_tool_calls_capped",
+    "duplicate_call_skipped",
+    "all_tools_failed",
+]
 
 
 class MCPProtocolError(RuntimeError):
@@ -115,6 +123,8 @@ class MCPHostResponse(BaseModel):
     tool_calls: list[MCPHostToolCall] = Field(default_factory=list)
     resources_read: list[str] = Field(default_factory=list)
     discovered_tools: list[str] = Field(default_factory=list)
+    stop_reason: MCPHostStopReason = "completed"
+    circuit_breaker_state: CircuitState = "closed"
 
 
 class _SearchCatalogArgs(BaseModel):
@@ -168,7 +178,7 @@ class ConnoisseurMCPServer:
         allowed_tools: set[str] | None = None,
         enforce_handshake: bool = True,
         server_name: str = "connoisseur-mcp",
-        server_version: str = "0.4.0",
+        server_version: str = "1.0.0",
     ) -> None:
         self.store = store
         self.index = index
@@ -797,7 +807,7 @@ class ConnoisseurMCPClient:
             {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "connoisseur-mcp-client", "version": "0.4.0"},
+                "clientInfo": {"name": "connoisseur-mcp-client", "version": "1.0.0"},
             },
         )
         self.protocol_version = result.get("protocolVersion")
@@ -871,6 +881,7 @@ class ConnoisseurMCPHost:
         llm_fn: TextLLMProtocol | None = None,
         use_llm: bool = False,
         max_tool_calls: int = 3,
+        circuit_breaker: CircuitBreaker | None = None,
     ) -> None:
         if max_tool_calls < 1:
             raise ValueError("max_tool_calls must be >= 1")
@@ -878,14 +889,15 @@ class ConnoisseurMCPHost:
         self._llm_fn = llm_fn
         self._use_llm = use_llm
         self.max_tool_calls = max_tool_calls
+        self.circuit_breaker = circuit_breaker or CircuitBreaker()
 
     def _plan_steps(
         self,
         query: str,
         discovered_tools: list[str],
         top_k: int,
-    ) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
-        if self._use_llm and self._llm_fn is not None:
+    ) -> tuple[list[tuple[str, dict[str, Any]]], list[str], bool, bool]:
+        if self._use_llm and self._llm_fn is not None and self.circuit_breaker.allow_request():
             sys_msg = (
                 "Plan bounded MCP tool invocations as JSON: "
                 '{"steps": [{"tool": "<tool_name>", "arguments": {...}}]}. '
@@ -896,18 +908,35 @@ class ConnoisseurMCPHost:
                 raw = self._llm_fn(sys_msg, query).strip()
                 parsed = json.loads(raw)
                 raw_steps = parsed.get("steps", [])
-                planned: list[tuple[str, dict[str, Any]]] = []
+                deduped: list[tuple[str, dict[str, Any]]] = []
+                seen_calls: set[tuple[str, str]] = set()
+                skipped_duplicate = False
                 for step in raw_steps:
                     tool_name = str(step.get("tool", ""))
                     args = step.get("arguments") or {}
                     if tool_name in discovered_tools and isinstance(args, dict):
-                        planned.append((tool_name, args))
-                if planned:
-                    return planned[: self.max_tool_calls], []
+                        call_key = (tool_name, json.dumps(args, sort_keys=True))
+                        if call_key in seen_calls:
+                            skipped_duplicate = True
+                            continue
+                        seen_calls.add(call_key)
+                        deduped.append((tool_name, args))
+                if deduped:
+                    self.circuit_breaker.record_success()
+                    was_capped = len(deduped) > self.max_tool_calls
+                    return (
+                        deduped[: self.max_tool_calls],
+                        [],
+                        was_capped,
+                        skipped_duplicate,
+                    )
             except Exception:  # noqa: BLE001
-                pass
+                self.circuit_breaker.record_failure()
 
-        return self._deterministic_plan(query, discovered_tools, top_k=top_k)
+        det_steps, resources_to_read = self._deterministic_plan(
+            query, discovered_tools, top_k=top_k
+        )
+        return det_steps, resources_to_read, False, False
 
     def _deterministic_plan(
         self,
@@ -970,7 +999,7 @@ class ConnoisseurMCPHost:
 
         specs = self.client.list_tools()
         discovered_tools = [spec.name for spec in specs]
-        planned_steps, resources_to_read = self._plan_steps(
+        planned_steps, resources_to_read, was_capped, skipped_duplicate = self._plan_steps(
             cleaned, discovered_tools, top_k=top_k
         )
 
@@ -987,8 +1016,14 @@ class ConnoisseurMCPHost:
         tool_calls: list[MCPHostToolCall] = []
         citations: list[str] = []
         answer_sections: list[str] = []
+        seen_runtime_calls: set[tuple[str, str]] = set()
 
         for tool_name, arguments in planned_steps[: self.max_tool_calls]:
+            call_key = (tool_name, json.dumps(arguments, sort_keys=True))
+            if call_key in seen_runtime_calls:
+                skipped_duplicate = True
+                continue
+            seen_runtime_calls.add(call_key)
             try:
                 result = self.client.call_tool(tool_name, arguments)
             except MCPProtocolError as exc:
@@ -1031,7 +1066,12 @@ class ConnoisseurMCPHost:
             )
 
         answer = "\n\n".join(answer_sections)
-        if self._use_llm and self._llm_fn is not None and answer_sections:
+        if (
+            self._use_llm
+            and self._llm_fn is not None
+            and answer_sections
+            and self.circuit_breaker.allow_request()
+        ):
             synth_sys = (
                 "Summarize the verified MCP tool outputs below for the user. Preserve every "
                 "[doc_id] citation intact."
@@ -1039,9 +1079,19 @@ class ConnoisseurMCPHost:
             try:
                 llm_answer = self._llm_fn(synth_sys, f"Query: {cleaned}\n\n{answer}").strip()
                 if llm_answer and (not citations or any(f"[{c}]" in llm_answer for c in citations)):
+                    self.circuit_breaker.record_success()
                     answer = llm_answer
             except Exception:  # noqa: BLE001
-                pass
+                self.circuit_breaker.record_failure()
+
+        if tool_calls and all(tc.is_error for tc in tool_calls):
+            stop_reason: MCPHostStopReason = "all_tools_failed"
+        elif was_capped:
+            stop_reason = "max_tool_calls_capped"
+        elif skipped_duplicate:
+            stop_reason = "duplicate_call_skipped"
+        else:
+            stop_reason = "completed"
 
         return MCPHostResponse(
             query=cleaned,
@@ -1050,6 +1100,8 @@ class ConnoisseurMCPHost:
             tool_calls=tool_calls,
             resources_read=resources_read,
             discovered_tools=discovered_tools,
+            stop_reason=stop_reason,
+            circuit_breaker_state=self.circuit_breaker.state,
         )
 
     def _summarize_tool_output(

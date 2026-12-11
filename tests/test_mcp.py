@@ -394,7 +394,7 @@ def test_mcp_host_records_permission_error_gracefully_and_cli_commands(
     )
     assert rc_inspect == 0
     manifest_out = json.loads(capsys.readouterr().out)
-    assert manifest_out["serverInfo"]["version"] == "0.4.0"
+    assert manifest_out["serverInfo"]["version"] == "1.0.0"
     assert len(manifest_out["tools"]) == 5
 
     rc_ask = main(
