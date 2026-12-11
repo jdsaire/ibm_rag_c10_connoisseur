@@ -19,6 +19,12 @@ from connoisseur.extraction import (
     structure_restaurant_dataset,
 )
 from connoisseur.llm import TextLLMProtocol, VisionLLMProtocol, WatsonxConfig, llm_model, vision_llm
+from connoisseur.mcp import (
+    ConnoisseurMCPClient,
+    ConnoisseurMCPHost,
+    ConnoisseurMCPServer,
+    InMemoryMCPTransport,
+)
 from connoisseur.models import Restaurant
 from connoisseur.multimodal import (
     augment_recipes_with_captions,
@@ -384,6 +390,35 @@ def build_parser() -> argparse.ArgumentParser:
     chat_p.add_argument("--top-k", type=int, default=3)
     chat_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
 
+    mcp_srv_p = subparsers.add_parser(
+        "mcp-server",
+        help="Run MCP server over stdio or inspect its tool/resource manifest",
+    )
+    mcp_srv_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    mcp_srv_p.add_argument(
+        "--restaurants", default="data/processed/structured_restaurant_data.json"
+    )
+    mcp_srv_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    mcp_srv_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    mcp_srv_p.add_argument("--inspect", action="store_true", help="Print MCP capability manifest")
+    mcp_srv_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
+
+    mcp_ask_p = subparsers.add_parser(
+        "mcp-ask",
+        help="Query Connoisseur capabilities through an MCP Host and Client connection",
+    )
+    mcp_ask_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    mcp_ask_p.add_argument(
+        "--restaurants", default="data/processed/structured_restaurant_data.json"
+    )
+    mcp_ask_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    mcp_ask_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    mcp_ask_p.add_argument("--query", required=True, help="User prompt routed through MCP host")
+    mcp_ask_p.add_argument("--top-k", type=int, default=3)
+    mcp_ask_p.add_argument("--max-tool-calls", type=int, default=3)
+    mcp_ask_p.add_argument("--show-tools", action="store_true", help="Print MCP tool call audit")
+    mcp_ask_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
+
     return parser
 
 
@@ -410,8 +445,25 @@ def _resolve_embedder(use_mock: bool) -> EmbeddingProtocol:
     return partial(watsonx_embed_texts, config=cfg)
 
 
+def _load_store_and_index(
+    args: argparse.Namespace,
+    embed_fn: EmbeddingProtocol,
+) -> tuple[RestaurantDataStore, MultimodalVectorIndex]:
+    store = RestaurantDataStore.load(
+        restaurants_path=args.restaurants,
+        recipes_path=args.recipes,
+        reviews_path=args.reviews,
+    )
+    index_path = Path(args.index)
+    if index_path.is_file():
+        index = MultimodalVectorIndex.load(index_path, embed_fn=embed_fn)
+    else:
+        index = MultimodalVectorIndex.from_store(store=store, embed_fn=embed_fn)
+    return store, index
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for Connoisseur Companion Modules 1-3 workflows."""
+    """CLI entrypoint for Connoisseur Companion Modules 1-4 workflows."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -504,17 +556,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "chat":
-        index_path = Path(args.index)
-        if index_path.is_file():
-            index = MultimodalVectorIndex.load(index_path, embed_fn=embed_fn)
-        else:
-            store = RestaurantDataStore.load(
-                restaurants_path=args.restaurants,
-                recipes_path=args.recipes,
-                reviews_path=args.reviews,
-            )
-            index = MultimodalVectorIndex.from_store(store=store, embed_fn=embed_fn)
-
+        _, index = _load_store_and_index(args, embed_fn)
         orchestrator = MultiAgentOrchestrator(
             index=index,
             llm_fn=text_fn,
@@ -529,6 +571,48 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(bot.handle_turn("/trace"))
         else:
             bot.run_interactive()
+        return 0
+
+    if args.command == "mcp-server":
+        store, index = _load_store_and_index(args, embed_fn)
+        orchestrator = MultiAgentOrchestrator(
+            index=index,
+            llm_fn=text_fn,
+            use_llm=not use_mock,
+        )
+        server = ConnoisseurMCPServer(store=store, index=index, orchestrator=orchestrator)
+        if args.inspect:
+            print(json.dumps(server.manifest(), indent=2, ensure_ascii=False))
+        else:
+            server.serve_stdio()
+        return 0
+
+    if args.command == "mcp-ask":
+        store, index = _load_store_and_index(args, embed_fn)
+        orchestrator = MultiAgentOrchestrator(
+            index=index,
+            llm_fn=text_fn,
+            use_llm=not use_mock,
+        )
+        server = ConnoisseurMCPServer(store=store, index=index, orchestrator=orchestrator)
+        with ConnoisseurMCPClient(InMemoryMCPTransport(server)) as client:
+            host = ConnoisseurMCPHost(
+                client=client,
+                llm_fn=text_fn,
+                use_llm=not use_mock,
+                max_tool_calls=args.max_tool_calls,
+            )
+            host_reply = host.ask(args.query, top_k=args.top_k)
+        print(host_reply.answer)
+        if args.show_tools:
+            print("\n--- MCP Tool Audit ---")
+            audit = {
+                "discovered_tools": host_reply.discovered_tools,
+                "resources_read": host_reply.resources_read,
+                "tool_calls": [tc.model_dump() for tc in host_reply.tool_calls],
+                "citations": host_reply.citations,
+            }
+            print(json.dumps(audit, indent=2, ensure_ascii=False))
         return 0
 
     if args.command == "manage":
