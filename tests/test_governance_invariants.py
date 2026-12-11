@@ -20,7 +20,7 @@ def test_license_and_adr_m1_required_sections_exist() -> None:
     assert "Version 2.0, January 2004" in license_text
     assert "Copyright 2026 Juan Diego Saire" in license_text
 
-    for adr_name in ("ADR-M1.md", "ADR-M2.md"):
+    for adr_name in ("ADR-M1.md", "ADR-M2.md", "ADR-M3.md"):
         adr_path = REPO_ROOT / "docs" / adr_name
         assert adr_path.is_file(), f"docs/{adr_name} must exist"
         adr_text = adr_path.read_text(encoding="utf-8")
