@@ -11,6 +11,7 @@ from pathlib import Path
 
 import requests
 
+from connoisseur.chatbot import RecommendationChatbot
 from connoisseur.embeddings import EmbeddingProtocol, watsonx_embed_texts
 from connoisseur.extraction import (
     load_restaurant_paragraphs,
@@ -24,6 +25,7 @@ from connoisseur.multimodal import (
     augment_reviews_with_captions,
     save_json_records,
 )
+from connoisseur.orchestration import MultiAgentOrchestrator
 from connoisseur.rag import MetadataFilter, MultimodalVectorIndex, format_rag_context
 from connoisseur.store import RestaurantDataStore
 
@@ -369,6 +371,19 @@ def build_parser() -> argparse.ArgumentParser:
     rag_p.add_argument("--no-rerank", action="store_true")
     rag_p.add_argument("--mock", action="store_true", help="Use deterministic offline embeddings")
 
+    chat_p = subparsers.add_parser(
+        "chat",
+        help="Start multi-turn recommendation chatbot over the multimodal vector index",
+    )
+    chat_p.add_argument("--index", default="data/processed/multimodal_vector_index.json")
+    chat_p.add_argument("--restaurants", default="data/processed/structured_restaurant_data.json")
+    chat_p.add_argument("--recipes", default="data/processed/augmented_food_recipe.json")
+    chat_p.add_argument("--reviews", default="data/processed/augmented_user_review.json")
+    chat_p.add_argument("--message", default=None, help="Run a single chat turn non-interactively")
+    chat_p.add_argument("--show-trace", action="store_true", help="Print role handoff trace")
+    chat_p.add_argument("--top-k", type=int, default=3)
+    chat_p.add_argument("--mock", action="store_true", help="Use deterministic offline mocks")
+
     return parser
 
 
@@ -396,7 +411,7 @@ def _resolve_embedder(use_mock: bool) -> EmbeddingProtocol:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for Connoisseur Companion Module 1 and Module 2 workflows."""
+    """CLI entrypoint for Connoisseur Companion Modules 1-3 workflows."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -486,6 +501,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             "context": format_rag_context(hits),
         }
         print(json.dumps(output_payload, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.command == "chat":
+        index_path = Path(args.index)
+        if index_path.is_file():
+            index = MultimodalVectorIndex.load(index_path, embed_fn=embed_fn)
+        else:
+            store = RestaurantDataStore.load(
+                restaurants_path=args.restaurants,
+                recipes_path=args.recipes,
+                reviews_path=args.reviews,
+            )
+            index = MultimodalVectorIndex.from_store(store=store, embed_fn=embed_fn)
+
+        orchestrator = MultiAgentOrchestrator(
+            index=index,
+            llm_fn=text_fn,
+            use_llm=not use_mock,
+        )
+        bot = RecommendationChatbot(orchestrator=orchestrator, top_k=args.top_k)
+        if args.message is not None:
+            reply = bot.handle_turn(args.message)
+            print(reply)
+            if args.show_trace:
+                print("\n--- Trace ---")
+                print(bot.handle_turn("/trace"))
+        else:
+            bot.run_interactive()
         return 0
 
     if args.command == "manage":
