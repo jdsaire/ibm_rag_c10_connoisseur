@@ -1,7 +1,23 @@
-"""Connoisseur Companion package: Modules 1-3 GenAI, multimodal RAG, and multi-role chatbot."""
+"""Connoisseur Companion package: Modules 1-4 GenAI, RAG, multi-role, and MCP."""
 
 from connoisseur.chatbot import ChatMessage, ConversationSession, RecommendationChatbot
 from connoisseur.embeddings import DeterministicHashEmbedder
+from connoisseur.mcp import (
+    MCP_PROTOCOL_VERSION,
+    ConnoisseurMCPClient,
+    ConnoisseurMCPHost,
+    ConnoisseurMCPServer,
+    InMemoryMCPTransport,
+    MCPHostResponse,
+    MCPHostToolCall,
+    MCPPromptSpec,
+    MCPProtocolError,
+    MCPResourceSpec,
+    MCPResourceTemplate,
+    MCPToolResult,
+    MCPToolSpec,
+    StdioSubprocessMCPTransport,
+)
 from connoisseur.models import RecipeRecord, Restaurant, UserReviewRecord
 from connoisseur.orchestration import (
     AgentRoleSpec,
@@ -25,19 +41,32 @@ from connoisseur.rag import (
     format_rag_context,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
+    "MCP_PROTOCOL_VERSION",
     "AgentRoleSpec",
     "AgentStepTrace",
     "ChatMessage",
     "ConciergeAdvisorAgent",
+    "ConnoisseurMCPClient",
+    "ConnoisseurMCPHost",
+    "ConnoisseurMCPServer",
     "ConversationSession",
     "CritiqueAssessment",
     "CulinaryCriticAgent",
     "DeterministicHashEmbedder",
     "DinerPreferenceProfile",
     "DocumentMetadata",
+    "InMemoryMCPTransport",
+    "MCPHostResponse",
+    "MCPHostToolCall",
+    "MCPPromptSpec",
+    "MCPProtocolError",
+    "MCPResourceSpec",
+    "MCPResourceTemplate",
+    "MCPToolResult",
+    "MCPToolSpec",
     "MetadataFilter",
     "MultiAgentOrchestrator",
     "MultimodalDocument",
@@ -49,6 +78,7 @@ __all__ = [
     "RecommendationChatbot",
     "Restaurant",
     "RetrievalHit",
+    "StdioSubprocessMCPTransport",
     "UserReviewRecord",
     "__version__",
     "format_rag_context",
