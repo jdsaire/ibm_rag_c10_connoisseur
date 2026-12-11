@@ -12,6 +12,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify commit authorship and zero attribution leaks
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 .github/scripts/check_authorship.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] && [ -n "${{ github.event.before }}" ]; then
+            python3 .github/scripts/check_authorship.py --range "${{ github.event.before }}..${{ github.sha }}" --allow-github-merge-committer
+          else
+            python3 .github/scripts/check_authorship.py --range "HEAD~1..HEAD" --allow-github-merge-committer
+          fi
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
