@@ -74,6 +74,8 @@ def test_tracked_files_pass_zero_ai_emdash_and_fence_invariants() -> None:
     for path in _tracked_files():
         if not path.is_file():
             continue
+        if path.suffix.lower() in {".webp", ".png", ".jpg", ".jpeg", ".ico", ".gif"}:
+            continue
         content = path.read_text(encoding="utf-8")
         assert "\u2014" not in content, f"Em-dash found in {path.relative_to(REPO_ROOT)}"
         assert not ai_re.search(content), f"AI token found in {path.relative_to(REPO_ROOT)}"
@@ -82,3 +84,13 @@ def test_tracked_files_pass_zero_ai_emdash_and_fence_invariants() -> None:
             assert match is None, (
                 f"Fenced word {match.group(0)!r} found in {path.relative_to(REPO_ROOT)}"
             )
+
+
+def test_preview_media_assets_exist_and_stay_under_250kb() -> None:
+    for filename in ("preview-desktop.webp", "preview-mobile.webp"):
+        media_path = REPO_ROOT / "docs" / "media" / filename
+        assert media_path.is_file(), f"docs/media/{filename} must exist"
+        size_bytes = media_path.stat().st_size
+        assert 0 < size_bytes < 250 * 1024, (
+            f"docs/media/{filename} must be under 250 KB (got {size_bytes} bytes)"
+        )

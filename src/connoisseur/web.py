@@ -510,8 +510,23 @@ def _build_html_page(
       font-weight: 600;
     }}
     @media (max-width: 780px) {{
-      .topbar, .container {{ padding-left: 14px; padding-right: 14px; }}
-      .form-grid {{ grid-template-columns: minmax(0, 1fr); }}
+      .topbar {{ padding: 10px 14px; }}
+      .topbar__inner {{ gap: 8px; }}
+      .tabs {{ gap: 6px; }}
+      .tab-btn {{ padding: 6px 10px; font-size: 13px; }}
+      .container {{ padding: 14px 14px 28px; }}
+      .hero {{ margin-bottom: 12px; }}
+      h1 {{ font-size: 1.4rem; margin-bottom: 6px; }}
+      .hero__lead {{ font-size: 14px; margin-bottom: 8px; }}
+      .stats-strip {{ gap: 6px; }}
+      .panel {{ padding: 14px; }}
+      .form-grid {{
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }}
+      .field:first-child {{ grid-column: 1 / -1; }}
+      .field:nth-child(2) {{ grid-column: 1 / -1; }}
+      .btn-primary {{ width: 100%; }}
       .match-grid {{ grid-template-columns: minmax(0, 1fr); }}
     }}
   </style>
