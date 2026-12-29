@@ -1,6 +1,9 @@
 ## Linked Issue & Target Release
 
-- Closes #
+<!-- Plain text only (never wrap closing keywords in backticks; repeat Closes per issue).
+     Examples: Closes #1 | Closes #1, Closes #2 | Partial #1 (Lesson 1) | None (reason)
+     Helper: python3 .github/scripts/check_pr_issues.py --create --closes 1 --title "..." -->
+- Issue: Closes #
 - Target SemVer: `v`
 
 ## What Changed

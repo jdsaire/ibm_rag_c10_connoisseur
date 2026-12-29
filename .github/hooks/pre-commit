@@ -2,7 +2,10 @@
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 if [ -f "${ROOT}/tools/authorship.py" ]; then
-  exec python3 "${ROOT}/tools/authorship.py" --hook-pre-commit
+  python3 "${ROOT}/tools/authorship.py" --hook-pre-commit
 elif [ -f "${ROOT}/.github/scripts/check_authorship.py" ]; then
-  exec python3 "${ROOT}/.github/scripts/check_authorship.py" --hook-pre-commit
+  python3 "${ROOT}/.github/scripts/check_authorship.py" --hook-pre-commit
+fi
+if [ -f "${ROOT}/.github/scripts/check_hygiene.py" ]; then
+  python3 "${ROOT}/.github/scripts/check_hygiene.py" --staged
 fi

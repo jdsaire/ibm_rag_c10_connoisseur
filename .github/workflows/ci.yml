@@ -6,16 +6,29 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CONNOISSEUR_MOCK_LLM: "1"
+  PYTHONUNBUFFERED: "1"
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Verify commit authorship and zero attribution leaks
+      - name: Verify authorship, hygiene, links, and release parity
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             python3 .github/scripts/check_authorship.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
@@ -24,20 +37,26 @@ jobs:
           else
             python3 .github/scripts/check_authorship.py --range "HEAD~1..HEAD" --allow-github-merge-committer
           fi
+          python3 .github/scripts/check_hygiene.py
+          python3 .github/scripts/check_links.py
+          python3 .github/scripts/check_release.py --check
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: "3.12"
+          activate-environment: true
+          enable-cache: true
+          ignore-nothing-to-cache: true
 
       - name: Install package and dev dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+        run: uv pip install -e ".[dev]"
 
-      - name: Run Ruff lint
-        run: ruff check src tests
+      - name: Run Ruff lint and security checks
+        run: ruff check src tests .github/scripts
 
       - name: Run offline pytest suite
         run: pytest -v
+
+      - name: Smoke-check wheel and sdist build
+        run: uv build --out-dir /tmp/connoisseur-dist
