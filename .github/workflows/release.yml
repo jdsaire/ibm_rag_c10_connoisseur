@@ -1,0 +1,58 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          ignore-nothing-to-cache: true
+
+      - name: Verify SemVer parity and build package artifacts
+        run: |
+          python3 .github/scripts/check_release.py --check
+          uv build --out-dir /tmp/connoisseur-dist
+
+      - name: Publish GitHub Release for non-dev version tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(python3 .github/scripts/check_release.py --is-prerelease)" = "true" ]; then
+            echo "Pre-release version detected; skipping GitHub Release publish."
+            exit 0
+          fi
+          VERSION="$(python3 .github/scripts/check_release.py --version)"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "GitHub Release $VERSION already exists; skipping."
+            exit 0
+          fi
+          python3 .github/scripts/check_release.py --notes --out /tmp/release-notes.md
+          TITLE="$(python3 .github/scripts/check_release.py --title)"
+          gh release create "$VERSION" \
+            --target "${{ github.sha }}" \
+            --title "$TITLE" \
+            --notes-file /tmp/release-notes.md \
+            --latest

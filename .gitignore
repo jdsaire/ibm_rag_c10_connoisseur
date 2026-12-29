@@ -22,11 +22,15 @@ build/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 
 # Local raw and processed datasets (fetched locally, never committed)
 data/raw/
 data/processed/
+data/chroma/
+.chroma/
+*.sqlite3
 synthetic_recipe_images/
 *.zip
 review_image_placeholder.jpg
