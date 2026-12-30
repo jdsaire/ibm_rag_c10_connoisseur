@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,13 +8,19 @@ version = "0.1.0-dev"
 description = "Connoisseur Companion: structured GenAI, multimodal RAG, multi-role orchestration, and MCP culinary discovery capstone (in progress)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 authors = [
     { name = "Juan Diego Saire" },
 ]
-dependencies = []
+dependencies = [
+    "pydantic>=2.7",
+    "google-genai>=3.8.0",
+]
 
 [project.optional-dependencies]
+watsonx = [
+    "ibm-watsonx-ai>=1.4.7",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
