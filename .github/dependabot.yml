@@ -10,12 +10,14 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    groups:
-      python-dependencies:
-        patterns:
-          - "*"
+  # Weekly pip bumps are paused during active M1-M4 builds (automated PRs fail
+  # strict sole-author and PR-issue gates; re-enable after v1.0.0 release).
+  # - package-ecosystem: "pip"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #   open-pull-requests-limit: 3
+  #   groups:
+  #     python-dependencies:
+  #       patterns:
+  #         - "*"
