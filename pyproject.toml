@@ -15,6 +15,7 @@ authors = [
 dependencies = [
     "pydantic>=2.7",
     "google-genai>=3.8.0",
+    "pillow>=10.4",
 ]
 
 [project.optional-dependencies]
