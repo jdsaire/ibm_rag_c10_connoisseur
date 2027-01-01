@@ -1,5 +1,17 @@
-"""Connoisseur Companion package metadata and public Module 1 L1/L2 exports."""
+"""Connoisseur Companion package metadata and public Module 1 L1/L2/L3 exports."""
 
+from connoisseur.cli import (
+    DEFAULT_RECIPE_PATH,
+    DEFAULT_RESTAURANT_PATH,
+    DEFAULT_REVIEW_PATH,
+    build_cli_parser,
+    load_data,
+    main,
+    manage_restaurants,
+    new_data_entry_process,
+    save_data,
+    show_restaurant_card,
+)
 from connoisseur.extraction import (
     ExtractionRepairError,
     JSON_auto_repair_prompts,
@@ -56,10 +68,25 @@ from connoisseur.multimodal import (
     vision_llm,
     write_json_records_atomic,
 )
+from connoisseur.store import (
+    AtomicJsonStore,
+    StoreCorruptionError,
+    StoreError,
+    StoreRecordNotFoundError,
+    atomic_write_bytes,
+    atomic_write_json,
+    create_recipe_store,
+    create_restaurant_store,
+    create_review_store,
+)
 
 __version__ = "0.1.0-dev"
 
 __all__ = [
+    "DEFAULT_RECIPE_PATH",
+    "DEFAULT_RESTAURANT_PATH",
+    "DEFAULT_REVIEW_PATH",
+    "AtomicJsonStore",
     "AugmentedRecipe",
     "AugmentedUserReview",
     "CaptionStatus",
@@ -77,6 +104,9 @@ __all__ = [
     "MockVisionProvider",
     "RecipeRecord",
     "Restaurant",
+    "StoreCorruptionError",
+    "StoreError",
+    "StoreRecordNotFoundError",
     "SupportedImageMime",
     "TransientVisionError",
     "UserReviewRecord",
@@ -86,11 +116,17 @@ __all__ = [
     "WatsonxProvider",
     "WatsonxVisionProvider",
     "__version__",
+    "atomic_write_bytes",
+    "atomic_write_json",
+    "build_cli_parser",
     "build_json_auto_repair_prompts",
     "call_with_exponential_backoff",
     "caption_recipe_dataset",
     "caption_user_reviews",
     "coerce_string_list_literal",
+    "create_recipe_store",
+    "create_restaurant_store",
+    "create_review_store",
     "detect_image_mime_type",
     "extract_restaurant_dataset",
     "extract_single_restaurant",
@@ -99,10 +135,16 @@ __all__ = [
     "get_vision_provider",
     "image_caption_prompt_template",
     "is_transient_vision_error",
+    "load_data",
+    "main",
+    "manage_restaurants",
+    "new_data_entry_process",
     "parse_review_image_list",
     "restaurant_data_structure_prompt_generation",
     "review_context_image_caption_prompt_template",
     "safe_llm_call",
+    "save_data",
+    "show_restaurant_card",
     "split_restaurant_paragraphs",
     "validate_and_encode_image",
     "validate_and_encode_image_bytes",
